@@ -31,35 +31,35 @@ const TIER_META: Record<
     bar: "bg-red-600",
     badge: "bg-red-100 text-red-800",
     ring: "ring-red-500",
-    selectedBg: "bg-red-50/70",
+    selectedBg: "bg-red-50",
   },
   fairway: {
     label: "Fairway",
     bar: "bg-amber-500",
     badge: "bg-amber-100 text-amber-900",
     ring: "ring-amber-500",
-    selectedBg: "bg-amber-50/70",
+    selectedBg: "bg-amber-50",
   },
   midrange: {
     label: "Mid",
     bar: "bg-blue-600",
     badge: "bg-blue-100 text-blue-800",
     ring: "ring-blue-500",
-    selectedBg: "bg-blue-50/70",
+    selectedBg: "bg-blue-50",
   },
   putter: {
     label: "Putter",
     bar: "bg-emerald-600",
     badge: "bg-emerald-100 text-emerald-800",
     ring: "ring-emerald-500",
-    selectedBg: "bg-emerald-50/70",
+    selectedBg: "bg-emerald-50",
   },
   effect: {
     label: "Effect",
     bar: "bg-purple-600",
     badge: "bg-purple-100 text-purple-800",
     ring: "ring-purple-500",
-    selectedBg: "bg-purple-50/70",
+    selectedBg: "bg-purple-50",
   },
 };
 
@@ -89,9 +89,9 @@ export function PlayingCard({
         selected
           ? `${inFan ? "" : "-translate-y-2"} border-transparent shadow-lg ring-2 ${meta.ring} ${meta.selectedBg}`
           : discardMarked
-            ? `${inFan ? "" : "-translate-y-1"} border-rose-400 bg-rose-50/90 shadow-md ring-2 ring-rose-400`
+            ? `${inFan ? "" : "-translate-y-1"} border-rose-400 bg-rose-50 shadow-md ring-2 ring-rose-400`
             : freshDraw
-              ? "animate-notice-in border-teal-400 bg-teal-50/60 shadow-md ring-2 ring-teal-400/80"
+              ? "animate-notice-in border-teal-400 bg-teal-50 shadow-md ring-2 ring-teal-400/80"
               : focused && inFan
                 ? "border-slate-300 bg-white shadow-lg ring-1 ring-slate-900/10"
                 : `border-slate-200/90 bg-white shadow-sm ${inFan ? "hover:border-slate-300 hover:shadow-md" : "hover:-translate-y-1 hover:border-slate-300 hover:shadow-md"}`,
