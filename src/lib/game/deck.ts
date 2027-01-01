@@ -333,3 +333,23 @@ export function drawCards(
 
   return { drawn, deck: currentDeck, discardPile: currentDiscard };
 }
+
+const HAND_TIER_ORDER: Record<CardDefinition["tier"], number> = {
+  distance: 0,
+  fairway: 1,
+  midrange: 2,
+  putter: 3,
+  effect: 4,
+};
+
+export function sortHandByTier(hand: CardInstance[]): CardInstance[] {
+  return [...hand].sort((a, b) => {
+    const defA = getCardDef(a.defId);
+    const defB = getCardDef(b.defId);
+    const tierDiff = HAND_TIER_ORDER[defA.tier] - HAND_TIER_ORDER[defB.tier];
+    if (tierDiff !== 0) return tierDiff;
+    const nameDiff = defA.name.localeCompare(defB.name);
+    if (nameDiff !== 0) return nameDiff;
+    return a.uid.localeCompare(b.uid);
+  });
+}

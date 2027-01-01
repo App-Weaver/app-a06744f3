@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { CardDefinition, CardInstance } from "@/lib/game/types";
-import { getCardDef } from "@/lib/game/deck";
+import { getCardDef, sortHandByTier } from "@/lib/game/deck";
 import { PlayingCard } from "./PlayingCard";
 
 interface CardHandFanProps {
@@ -71,7 +71,8 @@ export function CardHandFan({
     return () => ro.disconnect();
   }, []);
 
-  const count = hand.length;
+  const sortedHand = useMemo(() => sortHandByTier(hand), [hand]);
+  const count = sortedHand.length;
   const clampedFocus = count > 0 ? Math.min(Math.max(focusedIndex, 0), count - 1) : 0;
 
   const stepFocus = (delta: number) => {
@@ -188,7 +189,7 @@ export function CardHandFan({
         style={{ touchAction: "pan-y" }}
         className="relative h-[154px] w-full overflow-visible focus-visible:outline-none"
       >
-        {hand.map((card, index) => {
+        {sortedHand.map((card, index) => {
           const def = getCardDef(card.defId);
           const isSelected =
             card.uid === selectedThrowUid ||
@@ -279,7 +280,7 @@ export function CardHandFan({
         </button>
 
         <div className="flex items-center gap-1.5" role="tablist" aria-label="Cards in hand">
-          {hand.map((card, index) => {
+          {sortedHand.map((card, index) => {
             const def = getCardDef(card.defId);
             const isFocused = index === clampedFocus;
             const isSelected =
