@@ -443,7 +443,15 @@ export function applyCleanMulliganAction(
     throw new Error("Clean Mulligan card not found in hand");
   }
 
-  const discardSet = new Set([mulliganCard.uid, ...params.discardUids]);
+  const extraDiscardSet = new Set(
+    params.discardUids.filter((uid) => uid !== mulliganCard.uid),
+  );
+  const extraDiscards = activePlayer.hand.filter((c) => extraDiscardSet.has(c.uid));
+  if (activePlayer.hand.length > 1 && extraDiscards.length === 0) {
+    throw new Error("Select at least 1 card to discard.");
+  }
+
+  const discardSet = new Set([mulliganCard.uid, ...extraDiscardSet]);
   const discarded = activePlayer.hand.filter((c) => discardSet.has(c.uid));
   const kept = activePlayer.hand.filter((c) => !discardSet.has(c.uid));
 

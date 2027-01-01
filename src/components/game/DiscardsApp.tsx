@@ -944,7 +944,7 @@ export function DiscardsApp() {
 
   const handleConfirmRedraw = async () => {
     if (!match || !isMyTurn || !me) return;
-    if (!cleanMulliganUid && discardUids.length === 0) return;
+    if (discardUids.length === 0) return;
 
     const prevHandUids = new Set(me.hand.map((c) => c.uid));
     playMulliganShuffle();
@@ -1907,11 +1907,15 @@ export function DiscardsApp() {
                 </span>
               ) : cleanMulliganUid ? (
                 <span className="text-purple-800">
-                  Clean Mulligan: tap cards to discard ({discardUids.length} selected · 0 penalty)
+                  {discardUids.length === 0
+                    ? "Clean Mulligan (0 penalty): select at least 1 card to discard"
+                    : `Clean Mulligan (0 penalty): ${discardUids.length} ${discardUids.length === 1 ? "card" : "cards"} selected`}
                 </span>
               ) : redrawMode ? (
                 <span className="text-rose-700">
-                  Redraw (+1 stroke): tap cards to discard ({discardUids.length} selected)
+                  {discardUids.length === 0
+                    ? "Redraw (+1 stroke): select at least 1 card to discard"
+                    : `Redraw (+1 stroke): ${discardUids.length} ${discardUids.length === 1 ? "card" : "cards"} selected`}
                 </span>
               ) : previewResolution && selectedThrowDef ? (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2016,11 +2020,7 @@ export function DiscardsApp() {
                   </button>
                   <button
                     type="button"
-                    disabled={
-                      !isMyTurn ||
-                      networkBusy ||
-                      (!cleanMulliganUid && discardUids.length === 0)
-                    }
+                    disabled={!isMyTurn || networkBusy || discardUids.length === 0}
                     onClick={() => void handleConfirmRedraw()}
                     className={[
                       "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white shadow-sm transition active:scale-[0.97] disabled:opacity-40",
