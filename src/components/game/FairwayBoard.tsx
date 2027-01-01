@@ -310,14 +310,6 @@ export function FairwayBoard({
     return arr;
   }, [fairway.totalRows]);
 
-  const sectionByTopRow = useMemo(() => {
-    const map = new Map<number, (typeof fairway.sections)[number]>();
-    for (const sec of fairway.sections) {
-      map.set(sec.endRow, sec);
-    }
-    return map;
-  }, [fairway]);
-
   const shakeClass =
     impactEffect?.type === "tree" || impactEffect?.type === "water"
       ? "animate-board-shake"
@@ -443,9 +435,6 @@ export function FairwayBoard({
                 </div>
               )}
               {rows.map((row) => {
-                const sectionHeader = sectionByTopRow.get(row);
-                const isBoardBoundary = row < fairway.totalRows && row % 5 === 0;
-
                 return (
                   <div
                     key={row}
@@ -453,22 +442,6 @@ export function FairwayBoard({
                       rowRefs.current[row] = el;
                     }}
                   >
-                    {sectionHeader && (
-                      <div
-                        className={[
-                          "flex items-center justify-between bg-emerald-950/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-200",
-                          isBoardBoundary ? "border-t-2 border-amber-400/70" : "",
-                        ].join(" ")}
-                      >
-                        <span>
-                          Board {sectionHeader.boardIndex + 1} · {sectionHeader.layoutName}
-                        </span>
-                        <span className="font-mono text-emerald-400/80">
-                          R{sectionHeader.startRow}–{sectionHeader.endRow}
-                        </span>
-                      </div>
-                    )}
-
                     <div className="grid grid-cols-5">
                       {[1, 2, 3, 4, 5].map((col) => {
                         const key = coordKey(row, col);

@@ -73,6 +73,12 @@ export function CardHandFan({
 
   const sortedHand = useMemo(() => sortHandByTier(hand), [hand]);
   const count = sortedHand.length;
+  const throwCount = useMemo(
+    () => sortedHand.filter((c) => getCardDef(c.defId).tier !== "effect").length,
+    [sortedHand],
+  );
+  const effectCount = count - throwCount;
+  const hasBothGroups = throwCount > 0 && effectCount > 0;
   const clampedFocus = count > 0 ? Math.min(Math.max(focusedIndex, 0), count - 1) : 0;
 
   const stepFocus = (delta: number) => {
@@ -83,17 +89,26 @@ export function CardHandFan({
     });
   };
 
-  // Horizontal layout math: keep ALL cards inside containerWidth with zero clipping
-  const edgePad = containerWidth >= 640 ? 28 : 10;
+  // Horizontal layout math: keep ALL cards inside containerWidth with a clear gap separating Throws & Effects
+  const edgePad = containerWidth >= 640 ? 28 : 8;
   const usableWidth = Math.max(CARD_WIDTH, containerWidth - edgePad * 2);
-  const maxStep = count > 1 ? Math.min(118, (usableWidth - CARD_WIDTH) / (count - 1)) : 0;
-  const step = Math.max(24, maxStep);
-  const fanWidth = CARD_WIDTH + step * Math.max(0, count - 1);
+  const groupGap = hasBothGroups ? (containerWidth >= 640 ? 48 : 22) : 0;
+  const maxStep =
+    count > 1
+      ? Math.min(116, (usableWidth - CARD_WIDTH - groupGap) / (count - 1))
+      : 0;
+  const step = Math.max(20, maxStep);
+  const fanWidth = CARD_WIDTH + step * Math.max(0, count - 1) + groupGap;
   const baseLeft = Math.max(edgePad, (containerWidth - fanWidth) / 2);
+
+  // Divider X coordinate sitting cleanly between the last Throw card and first Effect card
+  const dividerX = hasBothGroups
+    ? baseLeft + (throwCount - 1) * step + CARD_WIDTH + (step + groupGap - CARD_WIDTH) / 2
+    : null;
 
   // Gentle spread around the focused card when cards overlap closely
   const overlapRatio = count > 1 ? Math.max(0, 1 - step / CARD_WIDTH) : 0;
-  const neighborSpread = Math.round(overlapRatio * 20);
+  const neighborSpread = Math.round(overlapRatio * 18);
   const angleStep = count > 1 ? Math.min(4.2, 2.2 + overlapRatio * 2.4) : 0;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -189,8 +204,18 @@ export function CardHandFan({
         style={{ touchAction: "pan-y" }}
         className="relative h-[154px] w-full overflow-visible focus-visible:outline-none"
       >
+        {/* Visual separator between Throw cards and Effect cards */}
+        {hasBothGroups && dividerX !== null && (
+          <div
+            aria-hidden="true"
+            style={{ left: `${Math.max(8, Math.min(containerWidth - 8, dividerX))}px` }}
+            className="pointer-events-none absolute bottom-3 top-5 z-0 border-l-2 border-dashed border-purple-300/80"
+          />
+        )}
+
         {sortedHand.map((card, index) => {
           const def = getCardDef(card.defId);
+          const isEffect = def.tier === "effect";
           const isSelected =
             card.uid === selectedThrowUid ||
             card.uid === selectedEffectUid ||
@@ -206,8 +231,8 @@ export function CardHandFan({
             !hasAnySelection &&
             card.uid === firstThrowInHandUid;
 
-          // Position inside container, gently parting neighbors around focused card
-          let rawLeft = baseLeft + index * step;
+          // Position inside container, separating Throw and Effect groups with groupGap
+          let rawLeft = baseLeft + index * step + (isEffect && hasBothGroups ? groupGap : 0);
           if (rel < 0) rawLeft -= neighborSpread;
           if (rel > 0) rawLeft += neighborSpread;
           const clampedLeft = Math.max(
@@ -280,6 +305,11 @@ export function CardHandFan({
         </button>
 
         <div className="flex items-center gap-1.5" role="tablist" aria-label="Cards in hand">
+          {throwCount > 0 && (
+            <span className="mr-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Throws
+            </span>
+          )}
           {sortedHand.map((card, index) => {
             const def = getCardDef(card.defId);
             const isFocused = index === clampedFocus;
@@ -288,24 +318,42 @@ export function CardHandFan({
               card.uid === selectedEffectUid ||
               card.uid === cleanMulliganUid;
             const isDropped = discardUids.includes(card.uid);
+            const showGroupDivider = hasBothGroups && index === throwCount;
 
             return (
-              <button
-                key={card.uid}
-                type="button"
-                role="tab"
-                aria-selected={isFocused}
-                aria-label={`${def.name} (${index + 1} of ${count})`}
-                onClick={() => setFocusedIndex(index)}
-                className={[
-                  "h-2 rounded-full transition-all duration-200",
-                  isFocused ? "w-5" : "w-2 opacity-65 hover:opacity-100",
-                  isDropped ? "bg-rose-500" : TIER_DOT[def.tier],
-                  isSelected ? "ring-2 ring-slate-900 ring-offset-1" : "",
-                ].join(" ")}
-              />
+              <div key={card.uid} className="flex items-center gap-1.5">
+                {showGroupDivider && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="mx-1 h-3 w-px bg-purple-300"
+                    />
+                    <span className="mr-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-600">
+                      Effects
+                    </span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isFocused}
+                  aria-label={`${def.name} (${index + 1} of ${count})`}
+                  onClick={() => setFocusedIndex(index)}
+                  className={[
+                    "h-2 rounded-full transition-all duration-200",
+                    isFocused ? "w-5" : "w-2 opacity-65 hover:opacity-100",
+                    isDropped ? "bg-rose-500" : TIER_DOT[def.tier],
+                    isSelected ? "ring-2 ring-slate-900 ring-offset-1" : "",
+                  ].join(" ")}
+                />
+              </div>
             );
           })}
+          {throwCount === 0 && effectCount > 0 && (
+            <span className="ml-0.5 text-[10px] font-bold uppercase tracking-wider text-purple-600">
+              Effects
+            </span>
+          )}
         </div>
 
         <button
