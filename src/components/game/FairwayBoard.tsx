@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Compass, Flag, Sparkles, Trees, Waves, AlertTriangle, Ban } from "lucide-react";
 import { coordKey, getTerrainAt } from "@/lib/game/layouts";
 import {
@@ -21,6 +21,15 @@ interface FairwayBoardProps {
   putterOptions: PutterOption[];
   selectedPutterOptionId: string | null;
   onSelectPutterOption: (optionId: string) => void;
+  lastThrowTrace?: {
+    playerId: string;
+    playerName: string;
+    colorId: string;
+    cardName: string;
+    effectName?: string;
+    resolution: ThrowResolution;
+    timestamp: number;
+  } | null;
   recentBotTrace?: {
     playerId: string;
     playerName: string;
@@ -57,15 +66,178 @@ export function FairwayBoard({
   putterOptions,
   selectedPutterOptionId,
   onSelectPutterOption,
+  lastThrowTrace,
   recentBotTrace,
   recentBotNotice,
   impactEffect,
 }: FairwayBoardProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const cellRefs = useRef<Record<string, HTMLElement | null>>({});
+  const lastAnimatedTsRef = useRef<number>(0);
+
+  const [flyingDisc, setFlyingDisc] = useState<{
+    playerId: string;
+    playerName: string;
+    colorId: string;
+    x: number;
+    y: number;
+    scale: number;
+    shadowOffset: number;
+    rotation: number;
+    trail: Array<{ x: number; y: number }>;
+  } | null>(null);
 
   const viewerPlayer = players.find((p) => p.id === viewerPlayerId) ?? players[0];
   const activePlayer = players.find((p) => p.id === activePlayerId) ?? players[0];
+
+  // Animate the thrown disc smoothly along every step of its flight path
+  useEffect(() => {
+    if (!lastThrowTrace) return;
+    if (lastThrowTrace.timestamp <= lastAnimatedTsRef.current) return;
+    // Don't replay stale throws from a resumed session
+    if (Date.now() - lastThrowTrace.timestamp > 5000) {
+      lastAnimatedTsRef.current = lastThrowTrace.timestamp;
+      return;
+    }
+    lastAnimatedTsRef.current = lastThrowTrace.timestamp;
+
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const gridEl = gridContainerRef.current;
+    if (!gridEl) return;
+
+    const gridRect = gridEl.getBoundingClientRect();
+    const getCellCenter = (coord: GridCoord): { x: number; y: number } | null => {
+      const exactEl = cellRefs.current[coordKey(coord.row, coord.col)];
+      if (exactEl) {
+        const r = exactEl.getBoundingClientRect();
+        return {
+          x: r.left - gridRect.left + r.width / 2,
+          y: r.top - gridRect.top + r.height / 2,
+        };
+      }
+      // Extrapolate smoothly for out-of-bounds steps so OB flights still animate visibly
+      const clampedRow = Math.max(1, Math.min(fairway.totalRows, coord.row));
+      const clampedCol = Math.max(1, Math.min(5, coord.col));
+      const refEl = cellRefs.current[coordKey(clampedRow, clampedCol)];
+      if (!refEl) return null;
+      const r = refEl.getBoundingClientRect();
+      return {
+        x: r.left - gridRect.left + r.width / 2 + (coord.col - clampedCol) * r.width,
+        y: r.top - gridRect.top + r.height / 2 - (coord.row - clampedRow) * r.height,
+      };
+    };
+
+    const { resolution } = lastThrowTrace;
+    const rawCoords: GridCoord[] = [resolution.start];
+    for (const step of resolution.steps) {
+      rawCoords.push(step.coord);
+    }
+    const lastCoord = rawCoords[rawCoords.length - 1];
+    if (
+      !lastCoord ||
+      lastCoord.row !== resolution.finalCoord.row ||
+      lastCoord.col !== resolution.finalCoord.col
+    ) {
+      rawCoords.push(resolution.finalCoord);
+    }
+
+    const points: Array<{ x: number; y: number }> = [];
+    for (const c of rawCoords) {
+      const pt = getCellCenter(c);
+      if (!pt) continue;
+      const prev = points[points.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 1) {
+        points.push(pt);
+      }
+    }
+
+    if (points.length < 2) return;
+
+    // Precompute cumulative segment lengths along the polyline
+    const segLengths: number[] = [];
+    let totalLen = 0;
+    for (let i = 1; i < points.length; i++) {
+      const len = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      segLengths.push(len);
+      totalLen += len;
+    }
+    if (totalLen <= 0) return;
+
+    // Scroll smoothly toward the landing row so the flight is in view
+    const landRowEl = rowRefs.current[resolution.finalCoord.row];
+    if (landRowEl) {
+      landRowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    const durationMs = Math.min(760, Math.max(340, points.length * 105));
+    const startTime = performance.now();
+    let rafId = 0;
+    let cancelled = false;
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const rawT = Math.min(1, (now - startTime) / durationMs);
+      // Smooth cubic ease-out-in feel for flying disc glide
+      const easedT =
+        rawT < 0.5
+          ? 2 * rawT * rawT
+          : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+
+      const targetDist = easedT * totalLen;
+      let acc = 0;
+      let curX = points[points.length - 1].x;
+      let curY = points[points.length - 1].y;
+      const trail: Array<{ x: number; y: number }> = [points[0]];
+
+      for (let i = 0; i < segLengths.length; i++) {
+        const segLen = segLengths[i];
+        if (acc + segLen >= targetDist || i === segLengths.length - 1) {
+          const localT = segLen > 0 ? Math.max(0, Math.min(1, (targetDist - acc) / segLen)) : 1;
+          curX = points[i].x + (points[i + 1].x - points[i].x) * localT;
+          curY = points[i].y + (points[i + 1].y - points[i].y) * localT;
+          trail.push({ x: curX, y: curY });
+          break;
+        }
+        acc += segLen;
+        trail.push(points[i + 1]);
+      }
+
+      const arcLift = Math.sin(Math.PI * rawT);
+      setFlyingDisc({
+        playerId: lastThrowTrace.playerId,
+        playerName: lastThrowTrace.playerName,
+        colorId: lastThrowTrace.colorId,
+        x: curX,
+        y: curY,
+        scale: 1 + 0.3 * arcLift,
+        shadowOffset: 3 + 9 * arcLift,
+        rotation: rawT * 540,
+        trail,
+      });
+
+      if (rawT < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        setFlyingDisc(null);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      setFlyingDisc(null);
+    };
+  }, [lastThrowTrace, fairway.totalRows]);
 
   // Auto-scroll to active player's disc when turn changes or hole resets
   useEffect(() => {
@@ -223,7 +395,53 @@ export function FairwayBoard({
             </div>
 
             {/* 5-column Grid */}
-            <div className="flex-1 overflow-hidden border-y border-emerald-400/30 bg-emerald-100 shadow-lg">
+            <div
+              ref={gridContainerRef}
+              className="relative flex-1 overflow-visible border-y border-emerald-400/30 bg-emerald-100 shadow-lg"
+            >
+              {/* Animated Flying Disc + Flight Trail Overlay */}
+              {flyingDisc && (
+                <div className="pointer-events-none absolute inset-0 z-30 overflow-visible">
+                  <svg className="h-full w-full overflow-visible">
+                    <polyline
+                      points={flyingDisc.trail.map((p) => `${p.x},${p.y}`).join(" ")}
+                      fill="none"
+                      stroke={getColorInfo(flyingDisc.colorId).hex}
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeOpacity="0.55"
+                      strokeDasharray="5 5"
+                    />
+                  </svg>
+                  <div
+                    style={{
+                      left: `${flyingDisc.x}px`,
+                      top: `${flyingDisc.y}px`,
+                      transform: `translate(-50%, -50%) scale(${flyingDisc.scale})`,
+                    }}
+                    className="absolute"
+                  >
+                    {/* Ground shadow under elevated disc */}
+                    <div
+                      style={{
+                        transform: `translateY(${flyingDisc.shadowOffset}px) scale(0.92)`,
+                      }}
+                      className="absolute inset-0 rounded-full bg-slate-950/35 blur-[2px]"
+                    />
+                    <div
+                      style={{
+                        backgroundColor: getColorInfo(flyingDisc.colorId).hex,
+                        color: getColorInfo(flyingDisc.colorId).text,
+                        transform: `rotate(${flyingDisc.rotation}deg)`,
+                      }}
+                      className="relative flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[11px] font-black shadow-lg ring-2 ring-amber-300/90"
+                    >
+                      {flyingDisc.playerName.slice(0, 1).toUpperCase()}
+                    </div>
+                  </div>
+                </div>
+              )}
               {rows.map((row) => {
                 const sectionHeader = sectionByTopRow.get(row);
                 const isBoardBoundary = row < fairway.totalRows && row % 5 === 0;
@@ -290,6 +508,9 @@ export function FairwayBoard({
                         return (
                           <CellTag
                             key={col}
+                            ref={(el: HTMLElement | null) => {
+                              cellRefs.current[key] = el;
+                            }}
                             {...(putterOpt
                               ? {
                                   type: "button" as const,
@@ -460,30 +681,32 @@ export function FairwayBoard({
                             {/* Player Disc Tokens */}
                             {occupants.length > 0 && (
                               <div className="pointer-events-none absolute inset-0 z-10 flex flex-wrap items-center justify-center gap-0.5 p-0.5">
-                                {occupants.map((p) => {
-                                  const color = getColorInfo(p.colorId);
-                                  const isTurn = p.id === activePlayerId && !p.holedOut;
-                                  const size =
-                                    occupants.length === 1 ? "h-7 w-7 text-[11px]" : "h-5 w-5 text-[9px]";
-                                  return (
-                                    <div
-                                      key={p.id}
-                                      title={`${p.name} (${p.currentHoleStrokes} strokes)`}
-                                      className={[
-                                        "flex items-center justify-center rounded-full border-2 border-white font-black shadow-md transition-transform duration-300 ease-out",
-                                        size,
-                                        isTurn ? "scale-110 ring-2 ring-amber-300" : "",
-                                        p.holedOut ? "opacity-65" : "",
-                                      ].join(" ")}
-                                      style={{
-                                        backgroundColor: color.hex,
-                                        color: color.text,
-                                      }}
-                                    >
-                                      {p.name.slice(0, 1).toUpperCase()}
-                                    </div>
-                                  );
-                                })}
+                                {occupants
+                                  .filter((p) => p.id !== flyingDisc?.playerId)
+                                  .map((p) => {
+                                    const color = getColorInfo(p.colorId);
+                                    const isTurn = p.id === activePlayerId && !p.holedOut;
+                                    const size =
+                                      occupants.length === 1 ? "h-7 w-7 text-[11px]" : "h-5 w-5 text-[9px]";
+                                    return (
+                                      <div
+                                        key={p.id}
+                                        title={`${p.name} (${p.currentHoleStrokes} strokes)`}
+                                        className={[
+                                          "flex items-center justify-center rounded-full border-2 border-white font-black shadow-md transition-transform duration-300 ease-out",
+                                          size,
+                                          isTurn ? "scale-110 ring-2 ring-amber-300" : "",
+                                          p.holedOut ? "opacity-65" : "",
+                                        ].join(" ")}
+                                        style={{
+                                          backgroundColor: color.hex,
+                                          color: color.text,
+                                        }}
+                                      >
+                                        {p.name.slice(0, 1).toUpperCase()}
+                                      </div>
+                                    );
+                                  })}
                               </div>
                             )}
                           </CellTag>

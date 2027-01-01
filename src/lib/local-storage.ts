@@ -1,10 +1,74 @@
 "use client";
 
-import type { CareerMastery, Difficulty, RoundLength } from "./game/types";
+import type { CareerMastery, Difficulty, MatchState, RoundLength } from "./game/types";
 
 const PLAYER_ID_KEY = "discards_player_id_v1";
 const PREFS_KEY = "discards_prefs_v1";
 const MASTERY_KEY = "discards_mastery_v1";
+const SAVED_SESSION_KEY = "discards_active_session_v1";
+
+export type SavedGameSession =
+  | {
+      mode: "solo";
+      autoResume: boolean;
+      savedAt: number;
+      match: MatchState;
+    }
+  | {
+      mode: "multiplayer";
+      autoResume: boolean;
+      savedAt: number;
+      roomCode: string;
+      playerId: string;
+      holeNumber: number;
+      roundLength: RoundLength;
+      difficulty: Difficulty;
+    };
+
+export function loadSavedGameSession(): SavedGameSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SAVED_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedGameSession;
+    if (!parsed || typeof parsed !== "object") return null;
+    if (parsed.mode === "solo") {
+      if (
+        !parsed.match ||
+        !Array.isArray(parsed.match.players) ||
+        !parsed.match.fairway ||
+        (parsed.match.phase !== "playing" && parsed.match.phase !== "hole_complete")
+      ) {
+        return null;
+      }
+      return parsed;
+    }
+    if (parsed.mode === "multiplayer" && typeof parsed.roomCode === "string" && parsed.roomCode) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGameSession(session: SavedGameSession) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SAVED_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearSavedGameSession() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SAVED_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface LocalPrefs {
   displayName: string;

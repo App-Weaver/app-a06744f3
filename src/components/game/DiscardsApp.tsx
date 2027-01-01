@@ -64,14 +64,18 @@ import {
 } from "@/lib/game/types";
 import { createHubBridge } from "@/lib/hub-bridge";
 import {
+  clearSavedGameSession,
   DEFAULT_CAREER_MASTERY,
   getClosestMilestone,
   getOrCreateLocalPlayerId,
   loadCareerMastery,
   loadLocalPrefs,
+  loadSavedGameSession,
   recordRoundInMastery,
   saveCareerMastery,
+  saveGameSession,
   saveLocalPrefs,
+  type SavedGameSession,
 } from "@/lib/local-storage";
 import {
   playCardSelect,
@@ -146,6 +150,7 @@ export function DiscardsApp() {
     timestamp: number;
   } | null>(null);
   const [newlyDrawnUids, setNewlyDrawnUids] = useState<string[]>([]);
+  const [savedSession, setSavedSession] = useState<SavedGameSession | null>(null);
 
   const hubBridgeRef = useRef<ReturnType<typeof createHubBridge> | null>(null);
   const recordedMatchKeyRef = useRef<string | null>(null);
@@ -166,12 +171,43 @@ export function DiscardsApp() {
       setAudioMuted(prefs.muted);
       setMastery(localMastery);
 
+      let hasRoomInviteParam = false;
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         const roomParam = params.get("room");
         if (roomParam) {
+          hasRoomInviteParam = true;
           setJoinCode(roomParam.toUpperCase().slice(0, 8));
           setLobbyTab("join");
+        }
+      }
+
+      // Restore interrupted game when returning to the app
+      const saved = loadSavedGameSession();
+      if (saved) {
+        setSavedSession(saved);
+        if (saved.autoResume && !hasRoomInviteParam) {
+          if (saved.mode === "solo") {
+            setMatch(saved.match);
+          } else {
+            void fetch(
+              `/api/rooms/${encodeURIComponent(saved.roomCode)}?playerId=${encodeURIComponent(saved.playerId || id)}`,
+              { cache: "no-store" },
+            )
+              .then((res) => (res.ok ? res.json() : null))
+              .then((data: { state?: MatchState } | null) => {
+                if (cancelled) return;
+                if (data?.state && data.state.phase !== "match_complete") {
+                  setMatch(data.state);
+                } else {
+                  clearSavedGameSession();
+                  setSavedSession(null);
+                }
+              })
+              .catch(() => {
+                // Keep saved session so player can retry from lobby
+              });
+          }
         }
       }
     });
@@ -351,6 +387,97 @@ export function DiscardsApp() {
       });
     }
   }, [match, playerId, mastery, authUser]);
+
+  // Continuously persist active match so leaving and returning resumes seamlessly
+  useEffect(() => {
+    if (!match) return;
+    if (match.phase === "match_complete") {
+      clearSavedGameSession();
+      void Promise.resolve().then(() => setSavedSession(null));
+      return;
+    }
+    if (match.mode === "solo") {
+      const nextSaved: SavedGameSession = {
+        mode: "solo",
+        autoResume: true,
+        savedAt: Date.now(),
+        match,
+      };
+      saveGameSession(nextSaved);
+      void Promise.resolve().then(() => setSavedSession(nextSaved));
+    } else if (match.roomCode) {
+      const nextSaved: SavedGameSession = {
+        mode: "multiplayer",
+        autoResume: true,
+        savedAt: Date.now(),
+        roomCode: match.roomCode,
+        playerId,
+        holeNumber: match.holeNumber,
+        roundLength: match.settings.roundLength,
+        difficulty: match.settings.difficulty,
+      };
+      saveGameSession(nextSaved);
+      void Promise.resolve().then(() => setSavedSession(nextSaved));
+    }
+  }, [match, playerId]);
+
+  const handleExitToLobby = () => {
+    if (match && match.phase !== "match_complete") {
+      if (match.mode === "solo") {
+        const paused: SavedGameSession = {
+          mode: "solo",
+          autoResume: false,
+          savedAt: Date.now(),
+          match,
+        };
+        saveGameSession(paused);
+        setSavedSession(paused);
+      } else if (match.roomCode) {
+        const paused: SavedGameSession = {
+          mode: "multiplayer",
+          autoResume: false,
+          savedAt: Date.now(),
+          roomCode: match.roomCode,
+          playerId,
+          holeNumber: match.holeNumber,
+          roundLength: match.settings.roundLength,
+          difficulty: match.settings.difficulty,
+        };
+        saveGameSession(paused);
+        setSavedSession(paused);
+      }
+    }
+    resetTurnSelection();
+    setMatch(null);
+  };
+
+  const handleResumeSavedSession = async () => {
+    if (!savedSession) return;
+    setLobbyError(null);
+    if (savedSession.mode === "solo") {
+      setMatch(savedSession.match);
+      return;
+    }
+    setNetworkBusy(true);
+    try {
+      const res = await fetch(
+        `/api/rooms/${encodeURIComponent(savedSession.roomCode)}?playerId=${encodeURIComponent(savedSession.playerId || playerId)}`,
+        { cache: "no-store" },
+      );
+      const data = (await res.json()) as { state?: MatchState; error?: string };
+      if (!res.ok || !data.state || data.state.phase === "match_complete") {
+        clearSavedGameSession();
+        setSavedSession(null);
+        setLobbyError("That room is no longer active.");
+        return;
+      }
+      setMatch(data.state);
+    } catch {
+      setLobbyError("Network error resuming room.");
+    } finally {
+      setNetworkBusy(false);
+    }
+  };
 
   const matchMode = match?.mode ?? null;
   const matchRoomCode = match?.roomCode ?? null;
@@ -972,6 +1099,43 @@ export function DiscardsApp() {
             </div>
           </header>
 
+          {/* Resume In-Progress Game Banner */}
+          {savedSession && (
+            <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50/90 px-4 py-3 shadow-xs animate-notice-in">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
+                  Game in Progress
+                </p>
+                <p className="text-sm font-black text-slate-900">
+                  {savedSession.mode === "solo"
+                    ? `Solo · Hole ${savedSession.match.holeNumber}/${savedSession.match.settings.roundLength} (${savedSession.match.settings.difficulty})`
+                    : `Room ${savedSession.roomCode} · Hole ${savedSession.holeNumber}/${savedSession.roundLength} (${savedSession.difficulty})`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSavedGameSession();
+                    setSavedSession(null);
+                  }}
+                  className="inline-flex min-h-[40px] items-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  disabled={networkBusy}
+                  onClick={() => void handleResumeSavedSession()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-xs font-extrabold text-white shadow-sm transition hover:bg-teal-800 active:scale-[0.98] disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Resume Game
+                </button>
+              </div>
+            </section>
+          )}
+
           {/* 1-Tap Instant Play Hero Banner */}
           <section className="mt-5 overflow-hidden rounded-2xl bg-gradient-to-br from-teal-800 via-emerald-800 to-teal-950 p-5 text-white shadow-xl">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1508,10 +1672,7 @@ export function DiscardsApp() {
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              resetTurnSelection();
-              setMatch(null);
-            }}
+            onClick={handleExitToLobby}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
             aria-label="Back to lobby"
             title="Back to lobby"
@@ -1616,6 +1777,7 @@ export function DiscardsApp() {
               setSelectedPutterOptionId(optId);
               playCardSelect(true);
             }}
+            lastThrowTrace={match.lastThrowTrace ?? null}
             recentBotTrace={recentBotTrace}
             recentBotNotice={recentBotNotice}
             impactEffect={impactEffect}
