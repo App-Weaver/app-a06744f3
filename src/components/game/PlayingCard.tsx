@@ -7,6 +7,7 @@ interface PlayingCardProps {
   card: CardDefinition;
   selected?: boolean;
   discardMarked?: boolean;
+  freshDraw?: boolean;
   disabled?: boolean;
   flippedPreview?: boolean;
   hintPulse?: boolean;
@@ -64,6 +65,7 @@ export function PlayingCard({
   card,
   selected = false,
   discardMarked = false,
+  freshDraw = false,
   disabled = false,
   flippedPreview = false,
   hintPulse = false,
@@ -83,7 +85,9 @@ export function PlayingCard({
           ? `-translate-y-2 border-transparent shadow-lg ring-2 ${meta.ring} ${meta.selectedBg}`
           : discardMarked
             ? "-translate-y-1 border-rose-400 bg-rose-50/80 shadow-md ring-2 ring-rose-400"
-            : "border-slate-200/90 bg-white shadow-sm hover:-translate-y-1 hover:border-slate-300 hover:shadow-md",
+            : freshDraw
+              ? "animate-notice-in border-teal-400 bg-teal-50/40 shadow-md ring-2 ring-teal-400/80"
+              : "border-slate-200/90 bg-white shadow-sm hover:-translate-y-1 hover:border-slate-300 hover:shadow-md",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
         hintPulse && !selected ? "ring-2 ring-teal-500/60" : "",
       ].join(" ")}

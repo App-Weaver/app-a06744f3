@@ -145,6 +145,7 @@ export function DiscardsApp() {
     accent?: "purple" | "rose";
     timestamp: number;
   } | null>(null);
+  const [newlyDrawnUids, setNewlyDrawnUids] = useState<string[]>([]);
 
   const hubBridgeRef = useRef<ReturnType<typeof createHubBridge> | null>(null);
   const recordedMatchKeyRef = useRef<string | null>(null);
@@ -513,6 +514,12 @@ export function DiscardsApp() {
     return () => window.clearTimeout(t);
   }, [recentBotNotice]);
 
+  useEffect(() => {
+    if (newlyDrawnUids.length === 0) return;
+    const t = window.setTimeout(() => setNewlyDrawnUids([]), 2200);
+    return () => window.clearTimeout(t);
+  }, [newlyDrawnUids]);
+
   /* ------------------------------------------------------------------------ */
   /* Lobby Actions                                                            */
   /* ------------------------------------------------------------------------ */
@@ -608,8 +615,10 @@ export function DiscardsApp() {
     }
   };
 
-  const sendRoomAction = async (payload: Record<string, unknown>) => {
-    if (!match?.roomCode) return;
+  const sendRoomAction = async (
+    payload: Record<string, unknown>,
+  ): Promise<MatchState | null> => {
+    if (!match?.roomCode) return null;
     setNetworkBusy(true);
     setLobbyError(null);
     try {
@@ -621,11 +630,13 @@ export function DiscardsApp() {
       const data = (await res.json()) as { state?: MatchState; error?: string };
       if (!res.ok || !data.state) {
         setLobbyError(data.error || "Action failed.");
-        return;
+        return null;
       }
       setMatch(data.state);
+      return data.state;
     } catch {
       setLobbyError("Network error.");
+      return null;
     } finally {
       setNetworkBusy(false);
     }
@@ -805,8 +816,31 @@ export function DiscardsApp() {
   };
 
   const handleConfirmRedraw = async () => {
-    if (!match || !isMyTurn) return;
+    if (!match || !isMyTurn || !me) return;
+    if (!cleanMulliganUid && discardUids.length === 0) return;
+
+    const prevHandUids = new Set(me.hand.map((c) => c.uid));
     playMulliganShuffle();
+
+    const highlightFreshCards = (nextState: MatchState | null, label: string, accent: "purple" | "rose") => {
+      if (!nextState) return;
+      const updatedMe = nextState.players.find((p) => p.id === playerId);
+      if (updatedMe) {
+        const fresh = updatedMe.hand
+          .filter((c) => !prevHandUids.has(c.uid))
+          .map((c) => c.uid);
+        setNewlyDrawnUids(fresh);
+      }
+      setRecentBotTrace(null);
+      setRecentBotNotice({
+        playerName: me.name,
+        colorId: me.colorId,
+        text: label,
+        accent,
+        timestamp: Date.now(),
+      });
+    };
+
     if (cleanMulliganUid) {
       if (match.mode === "solo") {
         const next = applyCleanMulliganAction(match, {
@@ -816,13 +850,25 @@ export function DiscardsApp() {
         });
         resetTurnSelection();
         setMatch(next);
+        highlightFreshCards(
+          next,
+          `used Clean Mulligan (${discardUids.length} redrawn · 0 penalty)`,
+          "purple",
+        );
       } else {
-        await sendRoomAction({
+        const nextState = await sendRoomAction({
           action: "clean_mulligan",
           cleanMulliganUid,
           discardUids,
         });
-        resetTurnSelection();
+        if (nextState) {
+          resetTurnSelection();
+          highlightFreshCards(
+            nextState,
+            `used Clean Mulligan (${discardUids.length} redrawn · 0 penalty)`,
+            "purple",
+          );
+        }
       }
       return;
     }
@@ -831,9 +877,21 @@ export function DiscardsApp() {
       const next = applyRedrawAction(match, { playerId, discardUids });
       resetTurnSelection();
       setMatch(next);
+      highlightFreshCards(
+        next,
+        `redrew ${discardUids.length} ${discardUids.length === 1 ? "card" : "cards"} (+1 stroke)`,
+        "rose",
+      );
     } else {
-      await sendRoomAction({ action: "redraw", discardUids });
-      resetTurnSelection();
+      const nextState = await sendRoomAction({ action: "redraw", discardUids });
+      if (nextState) {
+        resetTurnSelection();
+        highlightFreshCards(
+          nextState,
+          `redrew ${discardUids.length} ${discardUids.length === 1 ? "card" : "cards"} (+1 stroke)`,
+          "rose",
+        );
+      }
     }
   };
 
@@ -1527,6 +1585,21 @@ export function DiscardsApp() {
         </div>
       </header>
 
+      {/* Action error banner in active gameplay */}
+      {lobbyError && (
+        <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+          <span>{lobbyError}</span>
+          <button
+            type="button"
+            onClick={() => setLobbyError(null)}
+            className="rounded p-0.5 text-rose-600 hover:bg-rose-100"
+            aria-label="Dismiss error"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Middle Area: Fairway + Desktop Sidebar */}
       <div className="flex min-h-0 flex-1 gap-3 overflow-hidden p-2 sm:p-3">
         {/* Fairway Board */}
@@ -1753,22 +1826,53 @@ export function DiscardsApp() {
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  disabled={!isMyTurn || networkBusy}
-                  onClick={() => void handleConfirmRedraw()}
-                  className={[
-                    "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white shadow-sm transition active:scale-[0.97] disabled:opacity-40",
-                    cleanMulliganUid
-                      ? "bg-purple-700 hover:bg-purple-800"
-                      : "bg-rose-600 hover:bg-rose-700",
-                  ].join(" ")}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  {cleanMulliganUid
-                    ? `Clean Redraw (${discardUids.length})`
-                    : `Confirm Redraw (${discardUids.length})`}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={!isMyTurn || networkBusy || !me}
+                    onClick={() => {
+                      if (!me) return;
+                      const selectable = me.hand
+                        .filter((c) => c.uid !== cleanMulliganUid)
+                        .map((c) => c.uid);
+                      const allSelected =
+                        selectable.length > 0 &&
+                        selectable.every((uid) => discardUids.includes(uid));
+                      setDiscardUids(allSelected ? [] : selectable);
+                      playCardSelect(!allSelected);
+                    }}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 disabled:opacity-45"
+                  >
+                    {(() => {
+                      const selectableCount = (me?.hand ?? []).filter(
+                        (c) => c.uid !== cleanMulliganUid,
+                      ).length;
+                      return selectableCount > 0 && discardUids.length === selectableCount
+                        ? "None"
+                        : `All (${selectableCount})`;
+                    })()}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      !isMyTurn ||
+                      networkBusy ||
+                      (!cleanMulliganUid && discardUids.length === 0)
+                    }
+                    onClick={() => void handleConfirmRedraw()}
+                    className={[
+                      "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white shadow-sm transition active:scale-[0.97] disabled:opacity-40",
+                      cleanMulliganUid
+                        ? "bg-purple-700 hover:bg-purple-800"
+                        : "bg-rose-600 hover:bg-rose-700",
+                    ].join(" ")}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {cleanMulliganUid
+                      ? `Clean Redraw (${discardUids.length})`
+                      : `Confirm Redraw (${discardUids.length})`}
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1795,6 +1899,7 @@ export function DiscardsApp() {
                   card={def}
                   selected={isSelected}
                   discardMarked={isDiscardMarked}
+                  freshDraw={newlyDrawnUids.includes(card.uid)}
                   disabled={!isMyTurn || networkBusy}
                   flippedPreview={isFlippedPreview && card.uid === selectedThrowUid}
                   hintPulse={showHintPulse}

@@ -368,12 +368,26 @@ export function applyRedrawAction(
 
   const discardSet = new Set(params.discardUids);
   const discarded = activePlayer.hand.filter((c) => discardSet.has(c.uid));
+  if (discarded.length === 0) {
+    throw new Error("Select at least 1 card to discard.");
+  }
   const kept = activePlayer.hand.filter((c) => !discardSet.has(c.uid));
 
-  const discardPile = [...state.discardPile, ...discarded];
+  // Draw from existing deck + prior discard pile first so newly discarded cards aren't immediately redrawn
   const need = Math.max(0, HAND_SIZE - kept.length);
-  const drawResult = drawCards(state.deck, discardPile, need);
-  const nextHand = [...kept, ...drawResult.drawn];
+  const firstDraw = drawCards(state.deck, state.discardPile, need);
+  let nextDeck = firstDraw.deck;
+  let nextDiscard = [...firstDraw.discardPile, ...discarded];
+  let drawn = firstDraw.drawn;
+
+  if (drawn.length < need) {
+    const secondDraw = drawCards(nextDeck, nextDiscard, need - drawn.length);
+    drawn = [...drawn, ...secondDraw.drawn];
+    nextDeck = secondDraw.deck;
+    nextDiscard = secondDraw.discardPile;
+  }
+
+  const nextHand = [...kept, ...drawn];
 
   const updatedPlayer: PlayerState = {
     ...activePlayer,
@@ -401,8 +415,8 @@ export function applyRedrawAction(
   return advanceTurnOrFinishHole({
     ...state,
     players,
-    deck: drawResult.deck,
-    discardPile: drawResult.discardPile,
+    deck: nextDeck,
+    discardPile: nextDiscard,
     log: [logEntry, ...state.log].slice(0, 40),
     lastThrowTrace: null,
   });
@@ -433,10 +447,20 @@ export function applyCleanMulliganAction(
   const discarded = activePlayer.hand.filter((c) => discardSet.has(c.uid));
   const kept = activePlayer.hand.filter((c) => !discardSet.has(c.uid));
 
-  const discardPile = [...state.discardPile, ...discarded];
   const need = Math.max(0, HAND_SIZE - kept.length);
-  const drawResult = drawCards(state.deck, discardPile, need);
-  const nextHand = [...kept, ...drawResult.drawn];
+  const firstDraw = drawCards(state.deck, state.discardPile, need);
+  let nextDeck = firstDraw.deck;
+  let nextDiscard = [...firstDraw.discardPile, ...discarded];
+  let drawn = firstDraw.drawn;
+
+  if (drawn.length < need) {
+    const secondDraw = drawCards(nextDeck, nextDiscard, need - drawn.length);
+    drawn = [...drawn, ...secondDraw.drawn];
+    nextDeck = secondDraw.deck;
+    nextDiscard = secondDraw.discardPile;
+  }
+
+  const nextHand = [...kept, ...drawn];
 
   const updatedPlayer: PlayerState = {
     ...activePlayer,
@@ -464,8 +488,8 @@ export function applyCleanMulliganAction(
   return advanceTurnOrFinishHole({
     ...state,
     players,
-    deck: drawResult.deck,
-    discardPile: drawResult.discardPile,
+    deck: nextDeck,
+    discardPile: nextDiscard,
     log: [logEntry, ...state.log].slice(0, 40),
     lastThrowTrace: null,
   });
