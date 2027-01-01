@@ -120,7 +120,7 @@ export function traceSteps(
 
     cur = next;
 
-    if (inBounds && terrain !== "water" && terrain !== "ob") {
+    if (inBounds && terrain !== "water" && terrain !== "ob" && terrain !== "basket") {
       lastSafe = { ...next };
     }
   }
@@ -149,6 +149,7 @@ export function traceSteps(
   }
 
   const holedOut =
+    penalty === 0 &&
     finalCoord.row === fairway.basket.row &&
     finalCoord.col === fairway.basket.col;
 

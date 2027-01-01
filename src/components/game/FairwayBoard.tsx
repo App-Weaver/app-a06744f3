@@ -30,6 +30,13 @@ interface FairwayBoardProps {
     resolution: ThrowResolution;
     timestamp: number;
   } | null;
+  recentBotNotice?: {
+    playerName: string;
+    colorId: string;
+    text: string;
+    accent?: "purple" | "rose";
+    timestamp: number;
+  } | null;
   impactEffect?: {
     type: "tree" | "water" | "hazard" | "hole_out" | null;
     coord?: GridCoord;
@@ -51,6 +58,7 @@ export function FairwayBoard({
   selectedPutterOptionId,
   onSelectPutterOption,
   recentBotTrace,
+  recentBotNotice,
   impactEffect,
 }: FairwayBoardProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -168,7 +176,7 @@ export function FairwayBoard({
       </div>
 
       {/* Bot play badge */}
-      {isBotTrace && recentBotTrace && (
+      {isBotTrace && recentBotTrace ? (
         <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 max-w-[70%] animate-notice-in rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur">
           <span
             className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle"
@@ -180,7 +188,22 @@ export function FairwayBoard({
             <span className="text-purple-300"> + {recentBotTrace.effectName}</span>
           ) : null}
         </div>
-      )}
+      ) : recentBotNotice ? (
+        <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 max-w-[72%] animate-notice-in rounded-xl border border-white/20 bg-slate-950/85 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur">
+          <span
+            className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle"
+            style={{ backgroundColor: getColorInfo(recentBotNotice.colorId).hex }}
+          />
+          <span>{recentBotNotice.playerName} </span>
+          <span
+            className={
+              recentBotNotice.accent === "purple" ? "text-purple-300" : "text-rose-300"
+            }
+          >
+            {recentBotNotice.text}
+          </span>
+        </div>
+      ) : null}
 
       {/* Scrollable Fairway */}
       <div

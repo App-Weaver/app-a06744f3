@@ -138,6 +138,13 @@ export function DiscardsApp() {
     key: number;
   }>({ type: null, key: 0 });
   const [recentBotTrace, setRecentBotTrace] = useState<MatchState["lastThrowTrace"]>(null);
+  const [recentBotNotice, setRecentBotNotice] = useState<{
+    playerName: string;
+    colorId: string;
+    text: string;
+    accent?: "purple" | "rose";
+    timestamp: number;
+  } | null>(null);
 
   const hubBridgeRef = useRef<ReturnType<typeof createHubBridge> | null>(null);
   const recordedMatchKeyRef = useRef<string | null>(null);
@@ -416,6 +423,7 @@ export function DiscardsApp() {
             triggerOutcomeFeedback(decision.resolution, getCardDef(card.defId).tier);
           }
           setRecentBotTrace(next.lastThrowTrace ?? null);
+          setRecentBotNotice(null);
         } else if (decision.kind === "clean_mulligan") {
           next = applyCleanMulliganAction(match, {
             playerId: activePlayer.id,
@@ -423,12 +431,28 @@ export function DiscardsApp() {
             discardUids: decision.discardUids,
           });
           playMulliganShuffle();
+          setRecentBotTrace(null);
+          setRecentBotNotice({
+            playerName: activePlayer.name,
+            colorId: activePlayer.colorId,
+            text: `used Clean Mulligan (${decision.discardUids.length} redrawn · 0 penalty)`,
+            accent: "purple",
+            timestamp: Date.now(),
+          });
         } else {
           next = applyRedrawAction(match, {
             playerId: activePlayer.id,
             discardUids: decision.discardUids,
           });
           playMulliganShuffle();
+          setRecentBotTrace(null);
+          setRecentBotNotice({
+            playerName: activePlayer.name,
+            colorId: activePlayer.colorId,
+            text: `redrew ${decision.discardUids.length} cards (+1 stroke)`,
+            accent: "rose",
+            timestamp: Date.now(),
+          });
         }
         setMatch(next);
       } else if (match.roomCode) {
@@ -440,9 +464,29 @@ export function DiscardsApp() {
           .then((res) => (res.ok ? res.json() : null))
           .then((data) => {
             if (data?.state) {
-              setMatch(data.state as MatchState);
-              if (data.state.lastThrowTrace) {
-                setRecentBotTrace(data.state.lastThrowTrace);
+              const nextState = data.state as MatchState;
+              setMatch(nextState);
+              if (nextState.lastThrowTrace) {
+                setRecentBotTrace(nextState.lastThrowTrace);
+                setRecentBotNotice(null);
+              } else if (
+                nextState.log[0] &&
+                (nextState.log[0].action === "redraw" ||
+                  nextState.log[0].action === "clean_mulligan")
+              ) {
+                const entry = nextState.log[0];
+                playMulliganShuffle();
+                setRecentBotTrace(null);
+                setRecentBotNotice({
+                  playerName: entry.playerName,
+                  colorId: entry.colorId,
+                  text:
+                    entry.action === "clean_mulligan"
+                      ? "used Clean Mulligan (0 penalty)"
+                      : "redrew hand (+1 stroke)",
+                  accent: entry.action === "clean_mulligan" ? "purple" : "rose",
+                  timestamp: Date.now(),
+                });
               }
             }
           });
@@ -456,12 +500,18 @@ export function DiscardsApp() {
     };
   }, [match, playerId, triggerOutcomeFeedback]);
 
-  // Clear bot trace highlight after 1.6s
+  // Clear bot trace & redraw notice after 1.8s
   useEffect(() => {
     if (!recentBotTrace) return;
     const t = window.setTimeout(() => setRecentBotTrace(null), 1600);
     return () => window.clearTimeout(t);
   }, [recentBotTrace]);
+
+  useEffect(() => {
+    if (!recentBotNotice) return;
+    const t = window.setTimeout(() => setRecentBotNotice(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [recentBotNotice]);
 
   /* ------------------------------------------------------------------------ */
   /* Lobby Actions                                                            */
@@ -1494,6 +1544,7 @@ export function DiscardsApp() {
               playCardSelect(true);
             }}
             recentBotTrace={recentBotTrace}
+            recentBotNotice={recentBotNotice}
             impactEffect={impactEffect}
           />
         </div>

@@ -106,6 +106,101 @@ function scoreResolution(
   return score;
 }
 
+function selectRedrawDiscards(
+  fairway: FairwayGrid,
+  position: GridCoord,
+  hand: CardInstance[],
+  excludeUid?: string,
+): string[] {
+  const startDist = manhattanDistance(position, fairway.basket);
+  const treeDirectlyAhead =
+    getTerrainAt(fairway, position.row + 1, position.col) === "tree";
+
+  const eligible = hand.filter((c) => c.uid !== excludeUid);
+  const keepUids = new Set<string>();
+
+  for (const card of eligible) {
+    const def = getCardDef(card.defId);
+    // Keep putters when within striking range of the basket (unless we're right next to it and still had no good play)
+    if (def.tier === "putter" && startDist > 2 && startDist <= 6) {
+      keepUids.add(card.uid);
+    }
+    // Keep Sky Shot if there is a tree blocking the lane right ahead
+    if (def.effectKind === "sky_shot" && treeDirectlyAhead) {
+      keepUids.add(card.uid);
+    }
+  }
+
+  let discardUids = eligible
+    .filter((c) => !keepUids.has(c.uid))
+    .map((c) => c.uid);
+
+  // Ensure a meaningful redraw (at least 4 cards, or all eligible cards)
+  const minDiscards = Math.min(eligible.length, 4);
+  if (discardUids.length < minDiscards) {
+    for (const card of eligible) {
+      if (!discardUids.includes(card.uid)) {
+        discardUids.push(card.uid);
+        if (discardUids.length >= minDiscards) break;
+      }
+    }
+  }
+
+  if (discardUids.length === 0) {
+    discardUids = eligible.map((c) => c.uid);
+  }
+
+  return discardUids;
+}
+
+function evaluatePlayQuality(
+  fairway: FairwayGrid,
+  position: GridCoord,
+  best: Extract<BotDecision, { kind: "throw" }> | undefined,
+): { shouldCleanMulligan: boolean; shouldRedraw: boolean } {
+  if (!best) {
+    return { shouldCleanMulligan: true, shouldRedraw: true };
+  }
+
+  if (best.resolution.holedOut) {
+    return { shouldCleanMulligan: false, shouldRedraw: false };
+  }
+
+  const { finalCoord, penalty } = best.resolution;
+  const moved = finalCoord.row !== position.row || finalCoord.col !== position.col;
+  const startDist = manhattanDistance(position, fairway.basket);
+  const endDist = manhattanDistance(finalCoord, fairway.basket);
+  const progress = startDist - endDist;
+
+  // Check if this is a clean tactical sidestep out from directly behind a tree
+  const treeAheadNow =
+    getTerrainAt(fairway, position.row + 1, position.col) === "tree";
+  const clearAheadAfter =
+    getTerrainAt(fairway, finalCoord.row + 1, finalCoord.col) !== "tree";
+  const isUsefulTreeSidestep =
+    moved && penalty === 0 && treeAheadNow && clearAheadAfter && progress >= -1;
+
+  // Clean Mulligan costs 0 strokes, so use it whenever the best play is weak or penalized
+  const shouldCleanMulligan =
+    !moved ||
+    penalty === 1 ||
+    (progress <= 1 && !isUsefulTreeSidestep) ||
+    best.score < 18;
+
+  // Regular Redraw (+1 stroke) when none of the cards offer a genuinely good play:
+  // - Disc doesn't move at all (e.g. tree-blocked on step 1 or water/OB drop back to start)
+  // - Penalty throw (+2 strokes total) with minimal progress
+  // - Zero or negative progress toward the basket (unless cleanly sidestepping a tree)
+  // - Very low overall move score (e.g. stubby tree-blocked 1-square bump)
+  const shouldRedraw =
+    !moved ||
+    (penalty === 1 && (progress <= 2 || best.score < 5)) ||
+    (progress <= 0 && !isUsefulTreeSidestep) ||
+    best.score < 8;
+
+  return { shouldCleanMulligan, shouldRedraw };
+}
+
 export function chooseBotAction(
   fairway: FairwayGrid,
   position: GridCoord,
@@ -200,41 +295,40 @@ export function chooseBotAction(
   candidates.sort((a, b) => b.score - a.score);
 
   const best = candidates[0];
+  const { shouldCleanMulligan, shouldRedraw } = evaluatePlayQuality(
+    fairway,
+    position,
+    best,
+  );
 
-  // If no throws exist or all plays are terrible (negative progress / penalty), consider Mulligan
-  if (!best || best.score < -15) {
-    if (cleanMulligan) {
-      // Discard non-putter weak cards or whole hand except clean mulligan
-      const discardUids = hand
-        .filter((c) => c.uid !== cleanMulligan.uid)
-        .filter((c) => getCardDef(c.defId).tier !== "putter")
-        .map((c) => c.uid);
-      return {
-        kind: "clean_mulligan",
-        cleanMulliganUid: cleanMulligan.uid,
-        discardUids:
-          discardUids.length > 0
-            ? discardUids
-            : hand.filter((c) => c.uid !== cleanMulligan.uid).map((c) => c.uid),
-      };
-    }
-
-    if (!best || best.score < -55) {
-      const discardUids = hand
-        .filter((c) => getCardDef(c.defId).tier !== "putter")
-        .map((c) => c.uid);
-      return {
-        kind: "redraw",
-        discardUids: discardUids.length > 0 ? discardUids : hand.map((c) => c.uid),
-      };
-    }
+  if (cleanMulligan && shouldCleanMulligan) {
+    return {
+      kind: "clean_mulligan",
+      cleanMulliganUid: cleanMulligan.uid,
+      discardUids: selectRedrawDiscards(
+        fairway,
+        position,
+        hand,
+        cleanMulligan.uid,
+      ),
+    };
   }
 
-  // Easy bots occasionally pick 2nd or 3rd best non-hole-out option
+  if (shouldRedraw) {
+    return {
+      kind: "redraw",
+      discardUids: selectRedrawDiscards(fairway, position, hand),
+    };
+  }
+
+  // Easy bots occasionally pick 2nd or 3rd best reasonable non-penalty option
   if (aiDifficulty === "easy" && !best.resolution.holedOut && candidates.length > 1) {
-    const pool = candidates.slice(0, Math.min(3, candidates.length));
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    return pick;
+    const reasonable = candidates
+      .slice(0, Math.min(3, candidates.length))
+      .filter((c) => c.resolution.penalty === 0 && c.score >= 8);
+    if (reasonable.length > 1) {
+      return reasonable[Math.floor(Math.random() * reasonable.length)];
+    }
   }
 
   return best;
