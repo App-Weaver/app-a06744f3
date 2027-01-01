@@ -15,12 +15,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "App",
-  description: "Built with App Weaver.",
+  title: "Discards Board Game",
+  description:
+    "Turn-based disc golf card board game with modular fairways, live flight previews, solo play vs. AI, and multiplayer rooms.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#4F46E5",
+  themeColor: "#0F766E",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -29,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">
+      <body className="flex min-h-full flex-col bg-[#f4f7f5] text-slate-900">
         {children}
         <UpdateNotice />
         <Analytics />
