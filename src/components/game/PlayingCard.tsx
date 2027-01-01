@@ -8,6 +8,8 @@ interface PlayingCardProps {
   selected?: boolean;
   discardMarked?: boolean;
   freshDraw?: boolean;
+  focused?: boolean;
+  inFan?: boolean;
   disabled?: boolean;
   flippedPreview?: boolean;
   hintPulse?: boolean;
@@ -66,6 +68,8 @@ export function PlayingCard({
   selected = false,
   discardMarked = false,
   freshDraw = false,
+  focused = false,
+  inFan = false,
   disabled = false,
   flippedPreview = false,
   hintPulse = false,
@@ -79,16 +83,19 @@ export function PlayingCard({
       onClick={onClick}
       disabled={disabled}
       className={[
-        "group relative flex w-[132px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border text-left transition-all duration-200 ease-out select-none",
+        "group relative flex w-[130px] shrink-0 flex-col overflow-hidden rounded-xl border text-left transition-all duration-200 ease-out select-none",
         "min-h-[126px] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700",
+        inFan ? "" : "snap-start",
         selected
-          ? `-translate-y-2 border-transparent shadow-lg ring-2 ${meta.ring} ${meta.selectedBg}`
+          ? `${inFan ? "" : "-translate-y-2"} border-transparent shadow-lg ring-2 ${meta.ring} ${meta.selectedBg}`
           : discardMarked
-            ? "-translate-y-1 border-rose-400 bg-rose-50/80 shadow-md ring-2 ring-rose-400"
+            ? `${inFan ? "" : "-translate-y-1"} border-rose-400 bg-rose-50/90 shadow-md ring-2 ring-rose-400`
             : freshDraw
-              ? "animate-notice-in border-teal-400 bg-teal-50/40 shadow-md ring-2 ring-teal-400/80"
-              : "border-slate-200/90 bg-white shadow-sm hover:-translate-y-1 hover:border-slate-300 hover:shadow-md",
-        disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+              ? "animate-notice-in border-teal-400 bg-teal-50/60 shadow-md ring-2 ring-teal-400/80"
+              : focused && inFan
+                ? "border-slate-300 bg-white shadow-lg ring-1 ring-slate-900/10"
+                : `border-slate-200/90 bg-white shadow-sm ${inFan ? "hover:border-slate-300 hover:shadow-md" : "hover:-translate-y-1 hover:border-slate-300 hover:shadow-md"}`,
+        disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer",
         hintPulse && !selected ? "ring-2 ring-teal-500/60" : "",
       ].join(" ")}
     >

@@ -32,7 +32,7 @@ import {
   ScorecardDrawer,
   ScorecardTable,
 } from "./GameModals";
-import { PlayingCard } from "./PlayingCard";
+import { CardHandFan } from "./CardHandFan";
 import { chooseBotAction } from "@/lib/game/ai";
 import { getCardDef, isEffectCard, isThrowCard } from "@/lib/game/deck";
 import {
@@ -1877,37 +1877,22 @@ export function DiscardsApp() {
             </div>
           </div>
 
-          {/* 7-Card Hand Tray */}
-          <div className="flex snap-x gap-2 overflow-x-auto pb-1 pt-2">
-            {(me?.hand ?? []).map((card) => {
-              const def = getCardDef(card.defId);
-              const isSelected =
-                card.uid === selectedThrowUid ||
-                card.uid === selectedEffectUid ||
-                card.uid === cleanMulliganUid;
-              const isDiscardMarked = discardUids.includes(card.uid);
-              const showHintPulse =
-                isMyTurn &&
-                !hasAnySelection &&
-                match.holeNumber === 1 &&
-                me?.currentHoleStrokes === 0 &&
-                card.uid === firstThrowInHandUid;
-
-              return (
-                <PlayingCard
-                  key={card.uid}
-                  card={def}
-                  selected={isSelected}
-                  discardMarked={isDiscardMarked}
-                  freshDraw={newlyDrawnUids.includes(card.uid)}
-                  disabled={!isMyTurn || networkBusy}
-                  flippedPreview={isFlippedPreview && card.uid === selectedThrowUid}
-                  hintPulse={showHintPulse}
-                  onClick={() => handleCardTap(card.uid)}
-                />
-              );
-            })}
-          </div>
+          {/* 7-Card Fanned / Stacked Hand Tray */}
+          <CardHandFan
+            hand={me?.hand ?? []}
+            selectedThrowUid={selectedThrowUid}
+            selectedEffectUid={selectedEffectUid}
+            cleanMulliganUid={cleanMulliganUid}
+            discardUids={discardUids}
+            newlyDrawnUids={newlyDrawnUids}
+            isMyTurn={isMyTurn}
+            networkBusy={networkBusy}
+            isFlippedPreview={isFlippedPreview}
+            hasAnySelection={hasAnySelection}
+            showFirstThrowHint={match.holeNumber === 1 && (me?.currentHoleStrokes ?? 0) === 0}
+            firstThrowInHandUid={firstThrowInHandUid}
+            onCardTap={handleCardTap}
+          />
         </div>
       </footer>
 
