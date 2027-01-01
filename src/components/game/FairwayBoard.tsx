@@ -76,6 +76,7 @@ export function FairwayBoard({
   const rowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const cellRefs = useRef<Record<string, HTMLElement | null>>({});
   const lastAnimatedTsRef = useRef<number>(0);
+  const isFlyingRef = useRef<boolean>(false);
 
   const [flyingDisc, setFlyingDisc] = useState<{
     playerId: string;
@@ -107,13 +108,21 @@ export function FairwayBoard({
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
+      const landRowEl = rowRefs.current[lastThrowTrace.resolution.finalCoord.row];
+      if (landRowEl) {
+        landRowEl.scrollIntoView({ behavior: "auto", block: "center" });
+      }
       return;
     }
 
     const gridEl = gridContainerRef.current;
+    const scrollEl = scrollContainerRef.current;
     if (!gridEl) return;
 
     const gridRect = gridEl.getBoundingClientRect();
+    const gridOffsetTopInScroll = scrollEl
+      ? gridRect.top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop
+      : 0;
     const getCellCenter = (coord: GridCoord): { x: number; y: number } | null => {
       const exactEl = cellRefs.current[coordKey(coord.row, coord.col)];
       if (exactEl) {
@@ -171,16 +180,33 @@ export function FairwayBoard({
     }
     if (totalLen <= 0) return;
 
-    // Scroll smoothly toward the landing row so the flight is in view
-    const landRowEl = rowRefs.current[resolution.finalCoord.row];
-    if (landRowEl) {
-      landRowEl.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-
-    const durationMs = Math.min(760, Math.max(340, points.length * 105));
+    const durationMs = Math.min(820, Math.max(380, points.length * 115));
     const startTime = performance.now();
     let rafId = 0;
     let cancelled = false;
+    isFlyingRef.current = true;
+
+    const centerScrollOnY = (yInGrid: number, instant = false) => {
+      if (!scrollEl) return;
+      const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+      const discYInScroll = gridOffsetTopInScroll + yInGrid;
+      const desired = Math.max(0, Math.min(maxScroll, discYInScroll - scrollEl.clientHeight / 2));
+      if (instant) {
+        scrollEl.scrollTop = desired;
+      } else {
+        scrollEl.scrollTop += (desired - scrollEl.scrollTop) * 0.28;
+      }
+    };
+
+    // Frame the disc at its starting position right as flight begins if it's currently out of view
+    if (scrollEl) {
+      const startYInScroll = gridOffsetTopInScroll + points[0].y;
+      const viewTop = scrollEl.scrollTop + 48;
+      const viewBottom = scrollEl.scrollTop + scrollEl.clientHeight - 48;
+      if (startYInScroll < viewTop || startYInScroll > viewBottom) {
+        centerScrollOnY(points[0].y, true);
+      }
+    }
 
     const tick = (now: number) => {
       if (cancelled) return;
@@ -210,6 +236,9 @@ export function FairwayBoard({
         trail.push(points[i + 1]);
       }
 
+      // Keep the moving disc smoothly centered in the viewport every frame
+      centerScrollOnY(curY, false);
+
       const arcLift = Math.sin(Math.PI * rawT);
       setFlyingDisc({
         playerId: lastThrowTrace.playerId,
@@ -226,6 +255,8 @@ export function FairwayBoard({
       if (rawT < 1) {
         rafId = window.requestAnimationFrame(tick);
       } else {
+        centerScrollOnY(points[points.length - 1].y, false);
+        isFlyingRef.current = false;
         setFlyingDisc(null);
       }
     };
@@ -234,13 +265,15 @@ export function FairwayBoard({
 
     return () => {
       cancelled = true;
+      isFlyingRef.current = false;
       window.cancelAnimationFrame(rafId);
       setFlyingDisc(null);
     };
   }, [lastThrowTrace, fairway.totalRows]);
 
-  // Auto-scroll to active player's disc when turn changes or hole resets
+  // Auto-scroll to active player's disc when turn changes or hole resets (never interrupt a flying disc)
   useEffect(() => {
+    if (isFlyingRef.current) return;
     const targetRow = activePlayer?.position.row ?? 1;
     const el = rowRefs.current[targetRow];
     if (el) {
